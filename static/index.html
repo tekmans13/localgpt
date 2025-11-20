@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Agent ChatGPT local - jobpilot</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #f5f5f5;
+    }
+    header {
+      padding: 8px 16px;
+      background: #202123;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header .title {
+      font-weight: 600;
+    }
+    header .actions {
+      display: flex;
+      gap: 8px;
+    }
+    header button {
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: none;
+      background: #3b82f6;
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    header button.commit {
+      background: #22c55e;
+    }
+    header button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+    .msg {
+      max-width: 800px;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+    }
+    .user {
+      background: #2563eb;
+      color: #fff;
+      margin-left: auto;
+    }
+    .assistant {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      margin-right: auto;
+    }
+    .meta {
+      font-size: 12px;
+      opacity: 0.7;
+      margin-bottom: 4px;
+    }
+    #input-area {
+      display: flex;
+      padding: 10px;
+      border-top: 1px solid #e5e7eb;
+      background: #fff;
+      gap: 8px;
+    }
+    #prompt {
+      flex: 1;
+      resize: none;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid #d1d5db;
+      font-family: inherit;
+    }
+    #send {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: none;
+      background: #22c55e;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #send:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">Agent ChatGPT local (repo : jobpilot)</div>
+    <div class="actions">
+      <button id="refresh">Refresh projet (git pull)</button>
+      <button id="commit" class="commit">Commit &amp; push</button>
+    </div>
+  </header>
+  <div id="chat"></div>
+  <div id="input-area">
+    <textarea id="prompt" rows="2" placeholder="Pose une question ou demande une modification de fichier dans jobpilot..."></textarea>
+    <button id="send">Envoyer</button>
+  </div>
+  <script>
+    const chatDiv = document.getElementById('chat');
+    const promptInput = document.getElementById('prompt');
+    const sendBtn = document.getElementById('send');
+    const refreshBtn = document.getElementById('refresh');
+    const commitBtn = document.getElementById('commit');
+
+    const messages = [];
+
+    function addMessage(role, content) {
+      messages.push({ role, content });
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'msg ' + (role === 'user' ? 'user' : 'assistant');
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = role === 'user' ? 'Vous' : 'Agent';
+      const body = document.createElement('div');
+      body.textContent = content;
+      wrapper.appendChild(meta);
+      wrapper.appendChild(body);
+      chatDiv.appendChild(wrapper);
+      chatDiv.scrollTop = chatDiv.scrollHeight;
+    }
+
+    async function sendMessage() {
+      const content = promptInput.value.trim();
+      if (!content) return;
+      promptInput.value = '';
+      addMessage('user', content);
+      sendBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages }),
+        });
+        const data = await res.json();
+        const replyContent = data.content || '[Réponse vide]';
+        messages.push({ role: 'assistant', content: replyContent });
+        addMessage('assistant', replyContent);
+      } catch (e) {
+        console.error(e);
+        addMessage('assistant', 'Erreur de communication avec le serveur local.');
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    async function refreshProject() {
+      refreshBtn.disabled = true;
+      try {
+        const res = await fetch('/api/refresh-project', { method: 'POST' });
+        const data = await res.json();
+        addMessage('assistant', '[Refresh projet]\n' + (data.message || ''));
+      } catch (e) {
+        console.error(e);
+        addMessage('assistant', 'Erreur lors du refresh du projet.');
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    }
+
+    async function commitProject() {
+      const msg = prompt("Message de commit ?");
+      if (!msg || !msg.trim()) return;
+      commitBtn.disabled = true;
+      try {
+        const res = await fetch('/api/commit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg.trim() }),
+        });
+        const data = await res.json();
+        addMessage('assistant', '[Commit]\n' + (data.message || ''));
+      } catch (e) {
+        console.error(e);
+        addMessage('assistant', 'Erreur lors du commit/push.');
+      } finally {
+        commitBtn.disabled = false;
+      }
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    promptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    refreshBtn.addEventListener('click', refreshProject);
+    commitBtn.addEventListener('click', commitProject);
+  </script>
+</body>
+</html>
